@@ -1,7 +1,7 @@
 from collections import Counter
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from ..models import Game, GameScreenShot, Match, Tournament, TournamentTeam
+from ..models import Game, GameScreenShot, Match, TournamentTeam
 from .brackets import advance_winner, advance_loser
 from .lifecycle import complete_tournament
 from .standings import apply_advancement, recompute_group
