@@ -4,36 +4,35 @@ import {
     ApiError,
     publicApi,
     readable,
-    type Entry,
-    type EventInfo,
-    type Match,
-    type Row
+    type EventDetail,
+    type Match
 } from "../../api";
 import { Bracket } from "../../../components/bracket";
 import { Brand } from "../../../components/brand";
+import { Groups } from "../../../components/groups";
 import { Refresh } from "../../../components/refresh";
 
-// Public rosters omit player database ids.
-type PublicEntry = Omit<Entry, "players"> & {
-    players: { ign: string; substitute: boolean; player_id?: number }[];
-};
+// The backend keys public tournaments by slug; this folder keeps its old name.
 
 const labels: Record<string, string> = {
     draft: "Draft",
-    groups: "Group stage",
-    review: "Playoffs seeded",
-    live: "Playoffs",
-    complete: "Complete"
-};
-const stageNames: Record<string, string> = {
-    group: "Group",
-    upper: "Upper bracket",
-    lower: "Lower bracket",
-    final: "Grand final",
-    reset: "Bracket reset"
+    live: "Live",
+    completed: "Finished",
+    cancelled: "Cancelled"
 };
 
-function Crest({ name, logo }: { name: string; logo?: string }) {
+const clock = (iso: string | null) =>
+    iso
+        ? new Date(iso).toLocaleString(undefined, {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit"
+          })
+        : "TBD";
+
+function Crest({ name, logo }: { name: string; logo?: string | null }) {
     const hue = ([...name].reduce((n, c) => n + c.charCodeAt(0), 0) * 37) % 360;
     return (
         <span
@@ -57,24 +56,16 @@ function Crest({ name, logo }: { name: string; logo?: string }) {
     );
 }
 
-const clock = (iso: string) =>
-    new Date(iso).toLocaleString(undefined, {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit"
-    });
-
 export async function generateMetadata({
     params
 }: {
     params: Promise<{ id: string }>;
 }): Promise<Metadata> {
     const { id } = await params;
-    if (!/^[1-9]\d*$/.test(id)) return { title: "Tournament · Nexus" };
     try {
-        const event = await publicApi<EventInfo>("tournaments/" + id + "/");
+        const event = await publicApi<EventDetail>(
+            "public/tournaments/" + encodeURIComponent(id) + "/"
+        );
         return {
             title: event.name + " · Nexus",
             description:
@@ -85,21 +76,20 @@ export async function generateMetadata({
     }
 }
 
-export default async function PublicEvent({
+export default async function PublicTournament({
     params
 }: {
     params: Promise<{ id: string }>;
 }) {
     const { id } = await params;
-    if (!/^[1-9]\d*$/.test(id)) notFound();
-    let event: EventInfo, entries: PublicEntry[], matches: Match[], rows: Row[];
+    let event: EventDetail, matches: Match[];
     try {
-        event = await publicApi<EventInfo>("tournaments/" + id + "/");
-        [entries, matches, rows] = await Promise.all([
-            publicApi<PublicEntry[]>("tournaments/" + id + "/teams/"),
-            publicApi<Match[]>("tournaments/" + id + "/matches/"),
-            publicApi<Row[]>("tournaments/" + id + "/standings/")
-        ]);
+        event = await publicApi<EventDetail>(
+            "public/tournaments/" + encodeURIComponent(id) + "/"
+        );
+        matches = await publicApi<Match[]>(
+            "public/tournaments/" + encodeURIComponent(id) + "/matches/"
+        );
     } catch (error) {
         if (error instanceof ApiError && error.status === 404) notFound();
         return (
@@ -107,263 +97,225 @@ export default async function PublicEvent({
                 <a href="/">
                     <Brand />
                 </a>
-
-                {/*<p role="alert" className="error my-6">
-                    {readable(error)}
-                </p>*/}
-
-                <p className="muted mb-4">
+                <p className="muted mb-4 mt-6">
                     This tournament page is unavailable right now.
+                </p>
+                <p role="alert" className="error">
+                    {readable(error)}
                 </p>
             </main>
         );
     }
-    const names = new Map(entries.map(e => [e.id, e.name]));
-    const logos = new Map(entries.map(e => [e.id, e.logo]));
-    const groups = [...new Set(rows.map(r => r.group))].sort((a, b) => a - b);
-    const playoffs = matches.filter(m => m.stage !== "group");
+
+    const final = matches.find(
+        m => m.bracket === "grand_final" && m.status === "completed"
+    );
+    const champion = final?.winner
+        ? [final.team_a, final.team_b].find(t => t?.id === final.winner)
+        : null;
     const upcoming = matches
-        .filter(m => m.scheduled_at && !m.winner)
+        .filter(m => m.scheduled_at && m.status !== "completed")
         .sort((a, b) =>
             String(a.scheduled_at).localeCompare(String(b.scheduled_at))
         )
-        .slice(0, 10);
-    const played = matches.filter(m => m.winner).length;
-    const champion = event.champion ? names.get(event.champion) : undefined;
+        .slice(0, 12);
+    const results = matches
+        .filter(m => m.status === "completed")
+        .reverse()
+        .slice(0, 12);
+    const bracket = matches.filter(m => !m.group && m.bracket);
+    const stageName = new Map(event.stages.map(s => [s.id, s.name]));
+    const groupName = new Map(
+        event.stages.flatMap(s => s.groups.map(g => [g.id, g.name] as const))
+    );
+
     return (
         <>
-            <main className="wrap space-y-6 py-7">
-                <Refresh seconds={60} />
-                <section className="hero panel relative overflow-hidden p-6 md:p-9">
-                    {event.banner_url && (
+            <header className="border-b border-white/10 bg-[#0c1020]">
+                <div className="wrap flex items-center justify-between gap-3 py-5">
+                    <a href="/" aria-label="Home">
+                        <Brand />
+                    </a>
+                    <a className="secondary" href="/">
+                        All tournaments
+                    </a>
+                </div>
+            </header>
+            <main className="wrap py-7">
+                <Refresh seconds={45} />
+                <section className="hero panel relative overflow-hidden p-6 sm:p-8">
+                    {event.banner && (
                         <img
-                            src={event.banner_url}
+                            src={event.banner}
                             alt=""
                             aria-hidden
-                            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+                            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
                         />
                     )}
                     <div className="relative">
                         <p className="kicker">
-                            {labels[event.status] ?? event.status} · BO
-                            {event.best_of} series / Final BO
-                            {event.final_best_of}
+                            {labels[event.status] ?? event.status} ·{" "}
+                            {event.team_count}{" "}
+                            {event.team_count === 1 ? "team" : "teams"} ·{" "}
+                            {event.stages.length}{" "}
+                            {event.stages.length === 1 ? "stage" : "stages"}
                         </p>
-                        <h1 className="display my-4 max-w-[80%] break-words text-4xl sm:text-5xl">
+                        <h1 className="display mt-3 [overflow-wrap:anywhere] text-4xl sm:text-6xl">
                             {event.name}
                         </h1>
-                        <p className="text-sm text-slate-200">
-                            {entries.length} teams · {event.group_count} groups
-                            · {played}/{matches.length} matches played
+                        <p className="muted mt-3 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">
+                            {event.description || "No description provided."}
                         </p>
-                        {champion ? (
-                            <strong className="mt-4 block text-lime-300">
-                                🏆 Champion · {champion}
-                            </strong>
-                        ) : event.starts_at ? (
-                            <p className="mt-4 text-sm text-slate-300">
-                                Starts {clock(event.starts_at)}
-                            </p>
-                        ) : null}
+                        <p className="muted mt-4 text-sm">
+                            {event.started_at
+                                ? "Started " + clock(event.started_at)
+                                : "Starts " + clock(event.scheduled_start)}
+                            {champion && (
+                                <>
+                                    {" · Champion "}
+                                    <b className="text-lime-300">
+                                        {champion.name}
+                                    </b>
+                                </>
+                            )}
+                        </p>
                     </div>
                 </section>
 
-                {upcoming.length > 0 && (
-                    <section className="panel overflow-hidden">
-                        <h2 className="display border-b border-white/10 px-5 py-4 text-xl">
-                            Upcoming matches
+                {event.stages.some(s => s.groups.length > 0) && (
+                    <section className="mt-8">
+                        <h2 className="display text-2xl sm:text-3xl">
+                            standings
                         </h2>
-                        <ul className="divide-y divide-white/5">
-                            {upcoming.map(m => (
-                                <li
-                                    key={m.id}
-                                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                                >
-                                    <span className="min-w-0">
-                                        <span className="kicker block">
-                                            {m.stage === "group"
-                                                ? "Group " + m.group
-                                                : stageNames[m.stage] +
-                                                  " · Round " +
-                                                  m.round}{" "}
-                                            · BO{m.best_of}
-                                        </span>
-                                        <span className="block break-words">
-                                            {m.team_a
-                                                ? names.get(m.team_a)
-                                                : "TBD"}{" "}
-                                            <span className="muted">vs</span>{" "}
-                                            {m.team_b
-                                                ? names.get(m.team_b)
-                                                : "TBD"}
-                                        </span>
-                                    </span>
-                                    <time
-                                        className="text-sm text-lime-300"
-                                        dateTime={m.scheduled_at ?? undefined}
-                                    >
-                                        {m.scheduled_at
-                                            ? clock(m.scheduled_at)
-                                            : ""}
-                                    </time>
-                                </li>
-                            ))}
-                        </ul>
+                        <Groups
+                            stages={event.stages}
+                            entries={event.teams}
+                            started
+                        />
                     </section>
                 )}
 
-                <section
-                    className="panel overflow-hidden"
-                    aria-labelledby="standings"
-                >
-                    <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/10 px-5 py-4">
-                        <h2 id="standings" className="display text-xl">
-                            Standings
-                        </h2>
-                        <p className="muted text-xs">
-                            Series wins rank first, then game difference.
-                        </p>
-                    </header>
-                    {groups.length ? (
-                        groups.map(group => (
-                            <div
-                                key={group}
-                                className="overflow-x-auto border-b border-white/5 last:border-0"
-                            >
-                                <table className="w-full min-w-[560px] text-left text-sm">
-                                    <caption className="kicker px-5 pt-4 text-left">
-                                        Group {group}
-                                    </caption>
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">#</th>
-                                            <th scope="col">Team</th>
-                                            <th scope="col">W</th>
-                                            <th scope="col">L</th>
-                                            <th scope="col">Diff</th>
-                                            <th scope="col">Playoffs</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {rows
-                                            .filter(r => r.group === group)
-                                            .map(r => (
-                                                <tr key={r.team_id}>
-                                                    <td>{r.rank}</td>
-                                                    <td>
-                                                        <Crest
-                                                            name={r.name}
-                                                            logo={logos.get(
-                                                                r.team_id
-                                                            )}
-                                                        />
-                                                        {r.name}
-                                                    </td>
-                                                    <td>{r.wins}</td>
-                                                    <td>{r.losses}</td>
-                                                    <td>
-                                                        {r.difference > 0
-                                                            ? "+"
-                                                            : ""}
-                                                        {r.difference}
-                                                    </td>
-                                                    <td
-                                                        className={
-                                                            r.placement ===
-                                                            "upper"
-                                                                ? "text-lime-300"
-                                                                : r.placement ===
-                                                                    "eliminated"
-                                                                  ? "text-rose-300"
-                                                                  : "text-orange-300"
-                                                        }
-                                                    >
-                                                        {r.placement === "upper"
-                                                            ? "Upper"
-                                                            : r.placement ===
-                                                                "eliminated"
-                                                              ? "Out"
-                                                              : "Lower"}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        ))
-                    ) : (
-                        <p className="muted p-5">
-                            Standings appear once the group stage starts.
-                        </p>
-                    )}
-                </section>
-
-                <section
-                    className="panel overflow-hidden"
-                    aria-labelledby="bracket"
-                >
-                    <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/10 px-5 py-4">
-                        <h2 id="bracket" className="display text-xl">
-                            Double elimination bracket
-                        </h2>
-                        <p className="muted text-xs">
-                            Lower-bracket teams are eliminated on their first
-                            playoff loss.
-                        </p>
-                    </header>
-                    {playoffs.length ? (
+                <section className="mt-8">
+                    <h2 className="display text-2xl sm:text-3xl">bracket</h2>
+                    <div className="panel mt-4 overflow-hidden">
                         <Bracket
-                            matches={playoffs}
-                            names={names}
-                            event={event.id}
+                            matches={bracket}
+                            slug={event.slug}
+                            tab="bracket"
                             readOnly
                         />
-                    ) : (
-                        <p className="muted p-5">
-                            The bracket is published when the organizer confirms
-                            the group standings.
-                        </p>
-                    )}
+                    </div>
                 </section>
 
-                <section
-                    className="panel overflow-hidden"
-                    aria-labelledby="teams"
-                >
-                    <h2
-                        id="teams"
-                        className="display border-b border-white/10 px-5 py-4 text-xl"
-                    >
-                        Teams · {entries.length}
-                    </h2>
-                    <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3">
-                        {entries.map(e => (
-                            <article
-                                key={e.id}
-                                className="rounded-xl border border-white/10 p-4"
-                            >
-                                <h3 className="flex items-center break-words font-bold">
-                                    <Crest name={e.name} logo={e.logo} />
-                                    {e.name}
-                                </h3>
-                                <p className="muted mt-1 text-xs">
-                                    Seed {e.seed}
-                                    {e.group
-                                        ? " · Group " + e.group
-                                        : ""} · {e.players.length} players
-                                </p>
+                <section className="mt-8 grid gap-5 lg:grid-cols-2">
+                    <div>
+                        <h2 className="display text-2xl sm:text-3xl">
+                            upcoming
+                        </h2>
+                        {upcoming.length ? (
+                            <ol className="mt-4 grid gap-3">
+                                {upcoming.map(m => (
+                                    <li key={m.id} className="panel p-4">
+                                        <p className="kicker">
+                                            {stageName.get(m.stage) ?? "Stage"}
+                                            {m.group
+                                                ? " · " +
+                                                  (groupName.get(m.group) ?? "")
+                                                : ""}{" "}
+                                            · BO{m.best_of}
+                                        </p>
+                                        <p className="mt-1 font-bold [overflow-wrap:anywhere]">
+                                            {m.team_a?.name ?? "TBD"} vs{" "}
+                                            {m.team_b?.name ?? "TBD"}
+                                        </p>
+                                        <p className="muted text-xs">
+                                            {clock(m.scheduled_at)}
+                                        </p>
+                                    </li>
+                                ))}
+                            </ol>
+                        ) : (
+                            <p className="panel muted mt-4 p-6 text-center text-sm">
+                                No matches scheduled.
+                            </p>
+                        )}
+                    </div>
+                    <div>
+                        <h2 className="display text-2xl sm:text-3xl">
+                            results
+                        </h2>
+                        {results.length ? (
+                            <ol className="mt-4 grid gap-3">
+                                {results.map(m => (
+                                    <li key={m.id} className="panel p-4">
+                                        <p className="kicker">
+                                            {stageName.get(m.stage) ?? "Stage"}
+                                            {m.group
+                                                ? " · " +
+                                                  (groupName.get(m.group) ?? "")
+                                                : ""}{" "}
+                                            · #{m.match_number}
+                                        </p>
+                                        <p className="mt-1 flex flex-wrap items-baseline gap-2 font-bold [overflow-wrap:anywhere]">
+                                            <span className="min-w-0">
+                                                {m.team_a?.name ?? "TBD"}
+                                            </span>
+                                            <span className="text-lime-300">
+                                                {m.score_a}
+                                            </span>
+                                            <span className="muted">–</span>
+                                            <span className="text-lime-300">
+                                                {m.score_b}
+                                            </span>
+                                            <span className="min-w-0">
+                                                {m.team_b?.name ?? "TBD"}
+                                            </span>
+                                        </p>
+                                    </li>
+                                ))}
+                            </ol>
+                        ) : (
+                            <p className="panel muted mt-4 p-6 text-center text-sm">
+                                No results yet.
+                            </p>
+                        )}
+                    </div>
+                </section>
+
+                <section className="mt-8">
+                    <h2 className="display text-2xl sm:text-3xl">teams</h2>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {event.teams.map(entry => (
+                            <article key={entry.id} className="panel p-5">
+                                <div className="flex items-center gap-3">
+                                    <Crest
+                                        name={entry.name}
+                                        logo={entry.logo}
+                                    />
+                                    <div className="min-w-0">
+                                        <p className="truncate font-bold">
+                                            {entry.name}
+                                        </p>
+                                        <p className="muted text-xs">
+                                            {entry.tag}
+                                            {entry.seed
+                                                ? " · seed " + entry.seed
+                                                : ""}
+                                        </p>
+                                    </div>
+                                </div>
                                 <ul className="mt-3 flex flex-wrap gap-2">
-                                    {e.players.map(p => (
+                                    {entry.roster.map(player => (
                                         <li
-                                            key={p.player_id ?? p.ign}
-                                            className="rounded-lg bg-white/5 px-3 py-2 text-sm"
+                                            key={player.id}
+                                            className="badge"
+                                            title={player.real_name}
                                         >
-                                            {p.ign}
-                                            {p.substitute && (
-                                                <small className="ml-2 text-violet-300">
-                                                    SUB
-                                                </small>
-                                            )}
+                                            {player.ign}
+                                            {player.is_captain ? " (C)" : ""}
+                                            {player.is_substitute
+                                                ? " · sub"
+                                                : ""}
                                         </li>
                                     ))}
                                 </ul>
@@ -371,10 +323,6 @@ export default async function PublicEvent({
                         ))}
                     </div>
                 </section>
-                <footer className="flex flex-wrap items-center justify-between gap-3 pb-6 text-xs text-slate-400">
-                    <span>Powered by ZYTECH</span>
-                    <span>Updates automatically every minute.</span>
-                </footer>
             </main>
         </>
     );
