@@ -38,11 +38,17 @@ export type EventInfo = {
     team_count: number;
 };
 
-/** TournamentWriteSerializer — what create/update accepts and the list returns. */
-export type OrganizerTournament = EventInfo & {
-    description?: string;
-    default_best_of?: number;
-    max_teams?: number;
+/** TournamentWriteSerializer — the organizer list, create and update shape. */
+export type OrganizerTournament = {
+    id: string;
+    slug: string;
+    name: string;
+    description: string;
+    banner: string | null;
+    default_best_of: number;
+    max_teams: number;
+    scheduled_start: string | null;
+    status: Status;
 };
 
 export type RosterPlayer = {
