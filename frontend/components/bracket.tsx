@@ -102,11 +102,13 @@ function layout(matches: Match[]) {
 export function Bracket({
     matches,
     slug,
-    tab = "bracket"
+    tab = "bracket",
+    readOnly = false
 }: {
     matches: Match[];
     slug: string;
     tab?: "matches" | "bracket";
+    readOnly?: boolean;
 }) {
     const [zoom, setZoom] = useState(1);
     const [open, setOpen] = useState<Match | null>(null);
@@ -241,7 +243,7 @@ export function Bracket({
                             </span>
                         ))}
                         {[...nodes.values()].map(({ m, x, y }) => {
-                            const live = playable(m);
+                            const live = playable(m) && !readOnly;
                             const done = m.status === "completed";
                             const sides = [
                                 {
