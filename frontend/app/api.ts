@@ -38,11 +38,11 @@ export type EventInfo = {
     team_count: number;
 };
 
-/** TournamentWriteSerializer — what create/update accepts and list returns. */
+/** TournamentWriteSerializer — what create/update accepts and the list returns. */
 export type OrganizerTournament = EventInfo & {
-    description: string;
-    default_best_of: number;
-    max_teams: number;
+    description?: string;
+    default_best_of?: number;
+    max_teams?: number;
 };
 
 export type RosterPlayer = {
@@ -138,6 +138,7 @@ export type Match = {
 /** TournamentDetailSerializer */
 export type EventDetail = EventInfo & {
     description: string;
+    default_best_of: number;
     max_teams: number;
     completed_at: string | null;
     stages: Stage[];
