@@ -26,6 +26,7 @@ from .serializers import (
   EntryDetailSerializer,
   GameResultSerializer,
   MatchSerializer,
+  MatchScheduleSerializer,
 )
 from .services.registration import register_team
 from .services.lifecycle import start_tournament, complete_tournament  # next step
@@ -167,6 +168,46 @@ class AdvancementRuleDeleteView(OrganizerBaseView, generics.DestroyAPIView):
   def perform_destroy(self, instance):
     require_draft(self.get_tournament())
     instance.delete()
+
+
+class OrganizerMatchListView(OrganizerBaseView, generics.ListAPIView):
+  """Every fixture of one of the organizer's own tournaments (drafts included)."""
+
+  serializer_class = MatchSerializer
+
+  def get_queryset(self):
+    qs = (
+      Match.objects.filter(stage__tournament=self.get_tournament())
+      .select_related("stage", "team_a__team", "team_b__team")
+      .prefetch_related("games__screenshots")
+    )
+    for param, field in (
+      ("stage", "stage_id"),
+      ("group", "group_id"),
+      ("bracket", "bracket"),
+      ("status", "status"),
+    ):
+      value = self.request.query_params.get(param)
+      if value:
+        qs = qs.filter(**{field: value})
+    return qs
+
+
+class OrganizerMatchDetailView(OrganizerBaseView, generics.UpdateAPIView):
+  """Only the kickoff time is organizer-editable; scores go through /games/."""
+
+  serializer_class = MatchScheduleSerializer
+  lookup_url_kwarg = "match_id"
+  http_method_names = ["patch", "put", "options", "head"]
+
+  def get_queryset(self):
+    return Match.objects.filter(stage__tournament=self.get_tournament())
+
+  def perform_update(self, serializer):
+    scheduled_at = serializer.validated_data.get("scheduled_at")
+    serializer.save(
+      status=Match.Status.SCHEDULED if scheduled_at else serializer.instance.status
+    )
 
 
 class SubmitGameResultView(APIView):
