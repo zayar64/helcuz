@@ -56,7 +56,7 @@ class GameScreenShotSerializer(serializers.ModelSerializer):
 
 
 class GameSerializer(serializers.ModelSerializer):
-  screenshots = GameScreenShotSerializer(read_only=True, allow_null=True)
+  screenshots = GameScreenShotSerializer(many=True, read_only=True)
 
   class Meta:
     model = Game
@@ -95,7 +95,9 @@ class MatchSerializer(serializers.ModelSerializer):
       "scheduled_at",
       "winner",
       "next_match_winner",
+      "next_slot_winner",
       "next_match_loser",
+      "next_slot_loser",
       "score_a",
       "score_b",
       "games",
@@ -240,6 +242,18 @@ class StageWriteSerializer(serializers.ModelSerializer):
       raise serializers.ValidationError("best_of must be odd.")
     return v
 
+
+class MatchScheduleSerializer(serializers.ModelSerializer):
+  class Meta:
+    model = Match
+    fields = ["scheduled_at"]
+
+    def validate_scheduled_at(self, value):
+      if value is not None and self.instance and self.instance.status in (
+        Match.Status.COMPLETED,
+      ):
+        raise serializers.ValidationError("This match is already finished.")
+      return value
 
 class RegisterPlayerSerializer(serializers.Serializer):
   user_id = serializers.CharField(max_length=20)
