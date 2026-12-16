@@ -274,11 +274,10 @@ export async function match(form: FormData) {
                 "team_a_blue_side",
                 text(form, "side") === "b" ? "false" : "true"
             );
-            const kills = text(form, "kills");
-            if (/^\d+$/.test(kills)) {
-                body.append("team_a_kills", kills);
-                body.append("team_b_kills", kills);
-            }
+            const kills_a = text(form, "kills_a");
+            if (/^\d+$/.test(kills_a)) body.append("team_a_kills", kills_a);
+            const kills_b = text(form, "kills_b");
+            if (/^\d+$/.test(kills_b)) body.append("team_b_kills", kills_b);
             const duration = Number(text(form, "duration"));
             if (Number.isFinite(duration) && duration > 0)
                 body.append("duration_seconds", String(Math.round(duration * 60)));
