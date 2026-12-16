@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
-import { logout, tournament } from "../app/actions";
+import { logout, match as schedule, tournament } from "../app/actions";
 import type { EventDetail, Match, OrganizerTournament } from "../app/api";
 import { Bracket } from "./bracket";
 import { Editor } from "./editor";
@@ -455,7 +455,7 @@ export function Workspace({
                                 {ready && (
                                     <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t border-white/10 pt-3">
                                         <form
-                                            action={require_match_schedule}
+                                            action={schedule}
                                             className="flex flex-wrap items-end gap-2"
                                         >
                                             <input
