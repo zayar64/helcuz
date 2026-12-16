@@ -18,25 +18,41 @@ Open http://localhost:3000 for the public tournament listing, or http://localhos
 
 | Route | Audience | Content |
 |---|---|---|
-| `/` | Public | Active (published, not finished) tournaments; each card links to its public page |
-| `/admin` | Organizer | Event sidebar, stats, matches, standings, bracket, teams, groups, settings |
-| `/admin?view=teams` | Organizer | Reusable team catalog (create, rename, delete unused) |
-| `/admin?view=players` | Organizer | Player catalog with MLBB game/server IDs |
-| `/tournaments/{id}` | Public | Banner, upcoming match times, standings, read-only bracket, rosters |
+| `/` | Public | Live tournaments plus the most recent finished ones; each card links to its public page |
+| `/admin` | Organizer | Event switcher, lifecycle (start/complete), tabs for settings, stages, rules, teams, groups, matches and bracket |
+| `/tournaments/{slug}` | Public | Banner, group standings, read-only bracket, upcoming matches, results and rosters |
 
-`/` reads `tournaments/` anonymously, so it never shows drafts and never asks for a login. Draft tournaments return 404 on `/tournaments/{id}` until the group stage starts.
+`/` and `/tournaments/{slug}` read `public/tournaments/`, which only exposes tournaments with status `live` or `completed`; drafts and cancelled events answer 404. The organizer console talks to `organizer/tournaments/`, always filtered to the signed-in owner.
+
+## API mapping
+
+Everything the browser needs comes from server components and server actions, so the Django token never reaches the client.
+
+| Frontend | Django (`backend/api`) |
+|---|---|
+| `app/api.ts` → `api()` / `upload()` | authenticated calls with the `nexus_session` token |
+| `app/api.ts` → `publicApi()` | anonymous `public/...` endpoints |
+| `app/actions.ts` → `login` / `logout` | `auth/login/` (token) and `auth/logout/` |
+| `tournament` action | `organizer/tournaments/` and `.../{slug}/`, plus the `start` and `complete` actions |
+| `stage` action | `organizer/tournaments/{slug}/stages/` and `.../stages/{id}/` |
+| `rule` action | `organizer/tournaments/{slug}/rules/` and `.../rules/{id}/` |
+| `entry` action | `organizer/tournaments/{slug}/teams/` and `.../teams/{uuid}/` |
+| `match` action | `PATCH organizer/tournaments/{slug}/matches/{uuid}/` for kickoff times, `organizer/matches/{uuid}/games/` for results |
+
+IDs follow the backend: tournaments, entries and matches are UUID strings, stages, groups, rules and games are integers, and public/administrator tournament routes are keyed by `slug`. Media fields (`banner`, `logo`, `photo`, game `draft`/`result`) are plain URLs on read and file uploads on write, so every form that uploads is `multipart/form-data`.
 
 ## Workflow
 
-1. Create a tournament in the dashboard; it starts as a draft.
-2. Add teams and players to your catalogs (sidebar → Catalogs).
-3. Register teams per event: Teams tab → Register team, pick a catalog team, seed and a lineup of five starters plus up to two substitutes.
-4. Groups tab → pick each team's group by hand (Distribute unplaced evens out the rest); set teams eliminated per group in Settings.
-5. Set kickoff times from any unscored fixture (Match list → Schedule kickoff).
-6. Start the group stage, report scores, review standings, then start the playoffs.
-7. Share `/tournaments/{id}` with players and viewers. Scores, bracket and standings refresh every 45–60 seconds.
+1. Create an event in the console; it starts as a draft and stays private.
+2. Stages tab → add the group or round-robin stage, then the elimination stage that follows it.
+3. Rules tab → say which group ranks advance (or drop to the lower bracket) into the elimination stage.
+4. Teams tab → register a squad: MLBB team id, name, tag and a lineup of five starters plus up to two substitutes.
+5. Settings tab → default best-of, team cap, kickoff time, banner.
+6. Start event: fixtures are drawn, lineups lock, and stages, rules and registrations can no longer be edited.
+7. Matches tab or bracket → set kickoff times and report each game (winner, kills, duration, side, draft and result screenshots). Scores, standings and the bracket advance automatically.
+8. Complete event once every fixture is finished, then share `/tournaments/{slug}`.
 
-Roster, settings and group-draw changes lock once the group stage starts. Deleting a draft also removes its registrations and catalog links, but keeps catalog teams and players.
+Rosters, stage and rule edits are rejected with *"Tournament has started; this can no longer be edited."* after the start. Deleting a draft also removes its stages, fixtures and registrations.
 
 ## Configuration
 
