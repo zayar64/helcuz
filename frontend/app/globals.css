@@ -211,19 +211,25 @@ label {
     color: #c6d0e7;
 }
 input,
-select {
+select,
+textarea {
     border: 1px solid #34425f;
     border-radius: 8px;
     padding: 10px;
     background: #0b1120;
     color: white;
     font-size: 14px;
+    font-family: inherit;
 }
 label input,
-label select {
+label select,
+label textarea {
     display: block;
     width: 100%;
     margin-top: 7px;
+}
+textarea {
+    resize: vertical;
 }
 select {
     text-transform: capitalize;
