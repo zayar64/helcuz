@@ -1,0 +1,73 @@
+.viewport {
+  max-height: clamp(320px, 68dvh, 840px);
+  overflow: auto;
+  scrollbar-color: #47577b #0b1120;
+  background: radial-gradient(#26314b 1px, transparent 1px) 0 0 / 20px 20px, #0b1120;
+  border-top: 1px solid var(--line);
+}
+.control {
+  min-width: 36px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #1d2844;
+  font-size: 12px;
+  font-weight: bold;
+}
+.control:hover { background: #32436c; }
+.control:disabled { cursor: default; opacity: .45; }
+.heading {
+  position: absolute;
+  padding: 5px 10px;
+  background: #19223c;
+  border-left: 3px solid currentColor;
+  border-radius: 2px 7px 7px 2px;
+  color: #ffe28b;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.heading[data-stage=upper] { color: #adbdff; }
+.heading[data-stage=lower] { color: #ffb882; }
+.card {
+  position: absolute;
+  display: block;
+  text-align: left;
+  border-radius: 12px;
+  background: #171f35;
+  border: 1px solid #34405d;
+  overflow: hidden;
+  box-shadow: 0 6px 16px #03071366;
+  font-variant-numeric: tabular-nums;
+}
+button.card { border-color: #adff5799; }
+button.card:hover, button.card:focus-visible {
+  background: #202f42;
+  box-shadow: 0 0 18px #adff5729;
+  border-color: var(--acid);
+}
+.meta, .team { display: flex; align-items: center; padding: 0 11px; }
+.meta {
+  justify-content: space-between;
+  height: 26px;
+  background: #222e4b;
+  color: #bdcae6;
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: bold;
+  letter-spacing: .08em;
+}
+button.card .meta span { color: var(--acid); }
+.team { height: 38px; gap: 6px; font-size: 14px; font-weight: 600; }
+.team + .team { border-top: 1px solid var(--line); }
+.team b {
+  margin-left: auto;
+  background: #080e1d85;
+  border-radius: 6px;
+  min-width: 24px;
+  line-height: 24px;
+  text-align: center;
+}
+.team[data-empty=true] { color: #a1afcc; font-weight: 400; font-size: 13px; }
+.team[data-won=true] { color: var(--acid); background: #adff570d; }
+.team[data-won=true] b { color: #12230d; background: var(--acid); }

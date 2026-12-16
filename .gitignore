@@ -1,0 +1,16 @@
+--frontend
+node_modules/
+.next/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+
+
+
+
+--backend
+.venv/
+*.sqlite3*
+__pycache__/
+.env
