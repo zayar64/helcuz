@@ -196,6 +196,7 @@ class TournamentDetailSerializer(TournamentListSerializer):
   class Meta(TournamentListSerializer.Meta):
     fields = TournamentListSerializer.Meta.fields + [
       "description",
+      "default_best_of",
       "max_teams",
       "completed_at",
       "stages",
