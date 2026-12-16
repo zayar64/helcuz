@@ -26,18 +26,20 @@ const roundName = (total: number, round: number) => {
     return `Round ${round}`;
 };
 
-type Node = { m: Match; x: number; y: number; col: number };
-
+type Node = { m: Match; x: number; y: number };
+type Heading = { key: string; lane: Lane; x: number; y: number; text: string };
 type Feeder = { from: Match; slot: "a" | "b"; loser: boolean };
 
-/** Places each lane under the one above, spacing rounds by halving the rows. */
+/**
+ * Lays the lanes out top to bottom. Within a lane each round doubles its row
+ * spacing so a pair of matches lines up with the match they feed.
+ */
 function layout(matches: Match[]) {
     const nodes = new Map<string, Node>();
-    const headings: { key: string; lane: Lane; x: number; y: number; text: string }[] =
-        [];
+    const headings: Heading[] = [];
     let offset = TOP;
-    let maxCol = 0;
     let bottom = 0;
+    let maxCol = 0;
 
     for (const lane of LANES) {
         const rows = matches.filter(m => m.bracket === lane);
@@ -45,20 +47,8 @@ function layout(matches: Match[]) {
         const rounds = [...new Set(rows.map(m => m.round_number))].sort(
             (a, b) => a - b
         );
-        const base: Record<number, number> = {};
         rounds.forEach((round, index) => {
-            base[round] =
-                lane === "grand_final"
-                    ? Math.max(offset, TOP)
-                    : offset + index * 0;
-        });
-
-        if (lane === "grand_final") base[rounds[0]] = offset;
-
-        rounds.forEach((round, index) => {
-            const first = lane === "upper" ? index * 2 : index;
-            roundCol[lane.toLowerCase() as string] = first;
-            const col = lane === "grand_final" ? -1 : first;
+            const col = lane === "upper" ? index * 2 : index;
             const list = rows
                 .filter(m => m.round_number === round)
                 .sort((a, b) => a.match_number - b.match_number);
@@ -66,43 +56,39 @@ function layout(matches: Match[]) {
             list.forEach((m, i) => {
                 const y =
                     lane === "grand_final"
-                        ? base[round]
-                        : base[round] + i * span * ROW + ((span - 1) * ROW) / 2;
-                const x = col * PITCH;
-                nodes.set(m.id, { m, x, y, col });
+                        ? offset
+                        : offset + i * span * ROW + ((span - 1) * ROW) / 2;
+                nodes.set(m.id, { m, x: col * PITCH, y });
                 bottom = Math.max(bottom, y + HEIGHT);
                 maxCol = Math.max(maxCol, col);
             });
-            const label =
-                lane === "grand_final"
-                    ? laneName.grand_final
-                    : `${laneName[lane]} · ${roundName(rounds.length, round)}`;
             headings.push({
                 key: `${lane}-${round}`,
                 lane,
                 x: col * PITCH,
                 y: (nodes.get(list[0].id)?.y ?? offset) - 30,
-                text: label
+                text:
+                    lane === "grand_final"
+                        ? laneName.grand_final
+                        : `${laneName[lane]} · ${roundName(rounds.length, round)}`
             });
         });
-
-        offset = bottom + 96;
+        offset = bottom + 104;
     }
 
-    // Grand final sits to the right of the last bracket column.
+    // The grand final always sits right of the last bracket column.
     const gf = matches.find(m => m.bracket === "grand_final");
     if (gf) {
-        const lane = maxCol + 1;
         const node = nodes.get(gf.id);
         if (node) {
-            node.x = lane * PITCH;
-            node.col = lane;
-            maxCol = lane;
+            const col = maxCol + 1;
+            node.x = col * PITCH;
+            maxCol = col;
             bottom = Math.max(bottom, node.y + HEIGHT);
         }
         headings
             .filter(h => h.lane === "grand_final")
-            .forEach(h => (h.x = lane * PITCH));
+            .forEach(h => (h.x = maxCol * PITCH));
     }
 
     return {
@@ -112,8 +98,6 @@ function layout(matches: Match[]) {
         height: bottom + 40
     };
 }
-
-const roundCol: Record<string, number> = {};
 
 export function Bracket({
     matches,
@@ -130,17 +114,13 @@ export function Bracket({
     const playable = (m: Match) =>
         !!m.team_a && !!m.team_b && m.status !== "completed";
 
-    /** Incoming pointers: who feeds which slot of a match. */
+    /** Who feeds each slot of a match, so empty slots can read "W #12". */
     const feeders = new Map<string, Feeder[]>();
     for (const m of rows) {
         const push = (target: string | null, slot: string, loser: boolean) => {
             if (!target) return;
             const list = feeders.get(target) ?? [];
-            list.push({
-                from: m,
-                slot: slot === "b" ? "b" : "a",
-                loser
-            });
+            list.push({ from: m, slot: slot === "b" ? "b" : "a", loser });
             feeders.set(target, list);
         };
         push(m.next_match_winner, m.next_slot_winner, false);
@@ -148,10 +128,10 @@ export function Bracket({
     }
 
     const origin = (m: Match, slot: "a" | "b") => {
-        const list = (feeders.get(m.id) ?? []).filter(f => f.slot === slot);
-        const feeder = list[0];
-        if (!feeder) return "TBD";
-        return `${feeder.loser ? "L" : "W"} #${feeder.from.match_number}`;
+        const [feeder] = (feeders.get(m.id) ?? []).filter(f => f.slot === slot);
+        return feeder
+            ? `${feeder.loser ? "L" : "W"} #${feeder.from.match_number}`
+            : "TBD";
     };
 
     if (!rows.length)
@@ -162,6 +142,7 @@ export function Bracket({
         );
 
     const { nodes, headings, width, height } = layout(rows);
+
     const edges: { key: string; d: string; drop: boolean }[] = [];
     for (const node of nodes.values()) {
         for (const feeder of feeders.get(node.m.id) ?? []) {
@@ -175,9 +156,9 @@ export function Bracket({
                 node.y +
                 HEIGHT / 2 +
                 (feeder.slot === "a" ? -HEIGHT / 4 : HEIGHT / 4);
-            const bend = Math.max(30, Math.abs(tx - sx) / 2);
+            const bend = Math.max(34, Math.abs(tx - sx) / 2);
             edges.push({
-                key: feeder.from.id + node.m.id,
+                key: feeder.from.id + ":" + node.m.id,
                 d: `M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}`,
                 drop: feeder.loser
             });
@@ -192,7 +173,7 @@ export function Bracket({
                     <button
                         className={styles.control}
                         aria-label="Zoom out"
-                        disabled={zoom <= 0.5}
+                        disabled={zoom <= 0.51}
                         onClick={() => setZoom(z => Math.max(0.5, z - 0.15))}
                     >
                         −
@@ -200,13 +181,14 @@ export function Bracket({
                     <button
                         className={styles.control}
                         onClick={() => setZoom(1)}
+                        aria-label="Reset zoom"
                     >
                         {Math.round(zoom * 100)}%
                     </button>
                     <button
                         className={styles.control}
                         aria-label="Zoom in"
-                        disabled={zoom >= 1.75}
+                        disabled={zoom >= 1.74}
                         onClick={() => setZoom(z => Math.min(1.75, z + 0.15))}
                     >
                         ＋
@@ -214,12 +196,7 @@ export function Bracket({
                 </div>
             </div>
             <div className={styles.viewport}>
-                <div
-                    style={{
-                        width: width * zoom,
-                        height: height * zoom
-                    }}
-                >
+                <div style={{ width: width * zoom, height: height * zoom }}>
                     <div
                         style={{
                             position: "relative",
@@ -256,9 +233,7 @@ export function Bracket({
                                 key={h.key}
                                 className={styles.heading}
                                 data-stage={
-                                    h.lane === "grand_final"
-                                        ? "final"
-                                        : h.lane
+                                    h.lane === "grand_final" ? "final" : h.lane
                                 }
                                 style={{ left: h.x, top: h.y, width: CARD }}
                             >
@@ -269,8 +244,16 @@ export function Bracket({
                             const live = playable(m);
                             const done = m.status === "completed";
                             const sides = [
-                                { entry: m.team_a, score: m.score_a, slot: "a" as const },
-                                { entry: m.team_b, score: m.score_b, slot: "b" as const }
+                                {
+                                    entry: m.team_a,
+                                    score: m.score_a,
+                                    slot: "a" as const
+                                },
+                                {
+                                    entry: m.team_b,
+                                    score: m.score_b,
+                                    slot: "b" as const
+                                }
                             ];
                             const body = (
                                 <>
