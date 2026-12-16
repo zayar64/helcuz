@@ -327,5 +327,8 @@ class Game(TimeStamped):
 
 
 class GameScreenShot(TimeStamped):
+  game = models.ForeignKey(
+    Game, on_delete=models.CASCADE, related_name="screenshots"
+  )
   draft = models.ImageField(upload_to="games/screenshots/draft", blank=True)
   result = models.ImageField(upload_to="games/screenshots/result", blank=True)
