@@ -327,7 +327,7 @@ export function Workspace({
                         encType="multipart/form-data"
                     >
                         <input type="hidden" name="op" value="update" />
-                        <Fields event={event} />
+                        <Fields event={detail ?? event} />
                         {draft ? (
                             <button className="primary">Save changes</button>
                         ) : (
