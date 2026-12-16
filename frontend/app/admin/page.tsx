@@ -4,15 +4,30 @@ import {
     ApiError,
     readable,
     session,
-    type Account,
-    type Entry,
+    type EventDetail,
     type Match,
-    type Row
+    type OrganizerTournament
 } from "../api";
-import { login, logout } from "../actions";
-import { Dashboard } from "../../components/workspace";
+import { login, tournament } from "../actions";
 import { Brand } from "../../components/brand";
-import { Catalog, type Player, type Team } from "../../components/catalog";
+import {
+    Fields,
+    Workspace,
+    type Tab
+} from "../../components/workspace";
+
+const TABS: Tab[] = [
+    "settings",
+    "stages",
+    "rules",
+    "teams",
+    "groups",
+    "matches",
+    "bracket"
+];
+
+const one = (value: string | string[] | undefined) =>
+    typeof value === "string" ? value : undefined;
 
 function SignIn({ error }: { error?: string }) {
     return (
@@ -64,13 +79,7 @@ function SignIn({ error }: { error?: string }) {
     );
 }
 
-function Shell({
-    account,
-    children
-}: {
-    account: string;
-    children: React.ReactNode;
-}) {
+function Shell({ children }: { children: React.ReactNode }) {
     return (
         <>
             <header className="border-b border-white/10 bg-[#0c1020]">
@@ -78,10 +87,9 @@ function Shell({
                     <a href="/admin" aria-label="Dashboard">
                         <Brand />
                     </a>
-                    <form action={logout} className="flex items-center gap-5">
-                        <span className="hidden sm:inline">{account}</span>
-                        <button className="secondary">Sign out</button>
-                    </form>
+                    <a className="secondary" href="/">
+                        Public site
+                    </a>
                 </div>
             </header>
             <main className="wrap py-7">{children}</main>
@@ -95,116 +103,90 @@ export default async function Page({
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
     const params = await searchParams;
-    const error = typeof params.error === "string" ? params.error : undefined;
+    const error = one(params.error);
+    const saved = one(params.saved) === "1";
     if (!(await cookies()).has(session)) return <SignIn error={error} />;
-    const view =
-        params.view === "players"
-            ? "players"
-            : params.view === "teams"
-              ? "teams"
-              : null;
-    let account: Account = { username: "", events: [] };
-    let teams: Team[] = [];
-    let players: Player[] = [];
-    let bundle: { entries: Entry[]; matches: Match[]; rows: Row[] } = {
-        entries: [],
-        matches: [],
-        rows: []
-    };
+
+    let events: OrganizerTournament[] = [];
     try {
-        [account, teams, players] = await Promise.all([
-            api<Account>("tournaments/mine/"),
-            api<Team[]>("teams/"),
-            api<Player[]>("players/")
-        ]);
-        const selected =
-            account.events.find(e => e.id === Number(params.event)) ??
-            account.events[0];
-        if (selected) {
-            const base = "tournaments/" + selected.id + "/";
-            const [entries, matches, rows] = await Promise.all([
-                api<Entry[]>(base + "teams/"),
-                api<Match[]>(base + "matches/"),
-                api<Row[]>(base + "standings/")
-            ]);
-            // Only send roster display fields to the browser.
-            bundle = {
-                matches,
-                rows,
-                entries: entries.map(
-                    ({ id, team_id, name, logo, seed, group, players }) => ({
-                        id,
-                        team_id,
-                        name,
-                        logo,
-                        seed,
-                        group,
-                        players: players.map(
-                            ({ player_id, ign, substitute }) => ({
-                                player_id,
-                                ign,
-                                substitute
-                            })
-                        )
-                    })
-                )
-            };
-        }
+        events = await api<OrganizerTournament[]>("organizer/tournaments/");
     } catch (e) {
-        if (e instanceof ApiError && e.status === 401)
-            return <SignIn error="Please sign in again." />;
+        if (e instanceof ApiError && e.status === 401) {
+            return <SignIn error="Your session expired. Sign in again." />;
+        }
         return (
-            <main className="mx-auto max-w-lg p-8">
-                <Brand />
-                <p role="alert" className="error my-6">
+            <Shell>
+                <p role="alert" className="error mt-6">
                     {readable(e)}
                 </p>
-                <form action={logout} className="flex gap-4">
-                    <a className="primary" href="/admin">
-                        Retry
-                    </a>
-                    <button>Sign out</button>
-                </form>
-            </main>
+            </Shell>
         );
     }
-    const notice = error ? (
-        <div role="alert" className="error mb-4">
-            {error}
-        </div>
-    ) : params.saved ? (
-        <p role="status" className="mb-4 text-lime-300">
-            Changes saved.
-        </p>
-    ) : null;
-    if (view)
+
+    if (!events.length)
         return (
-            <Shell account={account.username}>
-                {notice}
-                <Catalog kind={view} teams={teams} players={players} />
+            <Shell>
+                <section className="hero panel mt-6 p-6 sm:p-8">
+                    <p className="kicker">Organizer console</p>
+                    <h1 className="display mt-3 text-3xl sm:text-5xl">
+                        Create your first event
+                    </h1>
+                    <p className="muted mt-3 max-w-[70ch]">
+                        An event holds its stages, advancement rules, registered
+                        squads and fixtures. It stays private until you start it.
+                    </p>
+                </section>
+                <form
+                    action={tournament}
+                    className="panel mt-4 grid gap-4 p-5 sm:max-w-[560px]"
+                    encType="multipart/form-data"
+                >
+                    <input type="hidden" name="op" value="create" />
+                    <Fields />
+                    <button className="primary">Create event</button>
+                    {error && <p className="error">{error}</p>}
+                </form>
             </Shell>
         );
-    const event =
-        account.events.find(e => e.id === Number(params.event)) ??
-        account.events[0];
-    return (
-            <Shell account={account.username}>
-                {notice}
-                <Dashboard
-                    key={[
-                        event?.id,
-                        event?.status,
-                        params.tab,
-                        bundle.matches.filter(m => m.winner).length,
-                        error
-                    ].join("-")}
-                    events={account.events}
-                    event={event}
-                    tab={String(params.tab || "")}
-                    teams={teams}
-                    players={players}
-                    {...bundle}
-                />
+
+    const requested = one(params.event);
+    const active =
+        events.find(item => item.slug === requested) ?? events[0];
+    const raw = one(params.tab);
+    const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : "settings";
+
+    let detail: EventDetail | null = null;
+    let matches: Match[] = [];
+    try {
+        detail = await api<EventDetail>(
+            "organizer/tournaments/" + active.slug + "/"
+        );
+        if (tab === "matches" || tab === "bracket")
+            matches = await api<Match[]>(
+                "organizer/tournaments/" + active.slug + "/matches/"
+            );
+    } catch (e) {
+        return (
+            <Shell>
+                <p role="alert" className="error mt-6">
+                    {readable(e)}
+                </p>
             </Shell>
+        );
+    }
+
+    return (
+        <Shell>
+            <Workspace
+                events={events}
+                event={active}
+                detail={detail}
+                matches={matches}
+                tab={tab}
+                creating={one(params.new) === "1"}
+                error={error}
+                saved={saved}
+            />
+        </Shell>
     );
 }
