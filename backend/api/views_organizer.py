@@ -15,7 +15,6 @@ from .models import (
   Stage,
   AdvancementRule,
   Match,
-  GameScreenShot,
 )
 from .serializers import (
   TournamentWriteSerializer,
