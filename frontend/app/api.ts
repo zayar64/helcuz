@@ -1,131 +1,304 @@
+/**
+ * Server-only client for the Django API (`backend/api`).
+ *
+ * Everything here mirrors a serializer 1:1:
+ *   api.ts type           ←→  serializer
+ *   EventInfo             ←→  TournamentListSerializer
+ *   EventDetail           ←→  TournamentDetailSerializer
+ *   OrganizerTournament   ←→  TournamentWriteSerializer
+ *   Entry                 ←→  EntryDetailSerializer
+ *   Match / Game          ←→  MatchSerializer / GameSerializer
+ *   Stage / Group / Rule  ←→  StageSerializer / GroupSerializer / AdvancementRuleSerializer
+ *
+ * IDs are UUID strings (tournament, entry, match) and integers (stage, group, rule, game).
+ * There is no media field named `*_url`: DRF ImageFields already return a URL in `banner`,
+ * `logo` and `photo`.
+ */
 import { cookies } from "next/headers";
 
+export const session = "nexus_session";
+
+const base = process.env.DJANGO_API_URL || "http://127.0.0.1:8000/api";
+
+export type Status = "draft" | "live" | "completed" | "cancelled";
+export type Format = "group" | "round_robin" | "single_elim" | "double_elim";
+export type Outcome = "upper" | "lower" | "eliminated";
+export type Bracket = "upper" | "lower" | "grand_final";
+export type MatchStatus = "pending" | "scheduled" | "live" | "completed";
+
+/** TournamentListSerializer — one row in the sidebar / public listing. */
 export type EventInfo = {
-    id: number;
+    id: string;
+    slug: string;
     name: string;
-    status: "draft" | "groups" | "review" | "live" | "complete";
-    starts_at: string | null;
-    group_count: number;
-    elimination_per_group: number;
-    best_of: number;
-    final_best_of: number;
-    champion: number | null;
-    banner_url: string;
-};
-export type Account = { username: string; events: EventInfo[] };
-export type Entry = {
-    id: number;
-    team_id: number;
-    name: string;
-    logo: string;
-    seed: number;
-    group: number | null;
-    players: { player_id: number; ign: string; substitute: boolean }[];
-};
-export type Row = {
-    group: number;
-    rank: number;
-    team_id: number;
-    name: string;
-    wins: number;
-    losses: number;
-    games_won: number;
-    difference: number;
-    placement: "upper" | "lower" | "eliminated";
-};
-export type Match = {
-    id: number;
-    group: number | null;
-    round: number;
-    stage: string;
-    best_of: number;
-    scheduled_at: string | null;
-    team_a: number | null;
-    team_b: number | null;
-    winner: number | null;
-    ready: boolean;
-    score_a: number | null;
-    score_b: number | null;
-    source_a: number | null;
-    source_b: number | null;
-    loser_a: boolean;
-    loser_b: boolean;
+    banner: string | null;
+    status: Status;
+    scheduled_start: string | null;
+    started_at: string | null;
+    team_count: number;
 };
 
-export const session = "nexus_session";
+/** TournamentWriteSerializer — what create/update accepts and list returns. */
+export type OrganizerTournament = EventInfo & {
+    description: string;
+    default_best_of: number;
+    max_teams: number;
+};
+
+export type RosterPlayer = {
+    id: number;
+    ign: string;
+    real_name: string;
+    photo: string | null;
+    is_substitute: boolean;
+    is_captain: boolean;
+};
+
+/** EntryMiniSerializer — the slim team shape inside matches and standings. */
+export type MiniEntry = {
+    id: string;
+    sq_id: string;
+    name: string;
+    tag: string;
+    logo: string | null;
+    seed: number | null;
+    active: boolean;
+};
+
+/** EntryDetailSerializer — a registered team with its locked lineup. */
+export type Entry = MiniEntry & { roster: RosterPlayer[] };
+
+export type Standing = {
+    rank: number | null;
+    entry: MiniEntry;
+    played: number;
+    match_wins: number;
+    match_losses: number;
+    game_wins: number;
+    game_losses: number;
+    points: number;
+};
+
+export type Group = { id: number; name: string; standings: Standing[] };
+
+export type Rule = {
+    id: number;
+    from_stage: number;
+    rank_from: number;
+    rank_to: number | null;
+    outcome: Outcome;
+    to_stage: number | null;
+};
+
+export type Stage = {
+    id: number;
+    order: number;
+    name: string;
+    format: Format;
+    best_of: number;
+    group_count: number;
+    groups: Group[];
+    advancement_rules: Rule[];
+};
+
+export type Game = {
+    id: number;
+    game_number: number;
+    winner: string | null;
+    duration_seconds: number | null;
+    team_a_kills: number;
+    team_b_kills: number;
+    team_a_blue_side: boolean;
+    screenshots: { draft: string | null; result: string | null }[];
+};
+
+/** MatchSerializer — one fixture; scores are derived from the games. */
+export type Match = {
+    id: string;
+    stage: number;
+    group: number | null;
+    bracket: Bracket;
+    round_number: number;
+    match_number: number;
+    team_a: MiniEntry | null;
+    team_b: MiniEntry | null;
+    best_of: number;
+    status: MatchStatus;
+    scheduled_at: string | null;
+    winner: string | null;
+    next_match_winner: string | null;
+    next_slot_winner: "a" | "b" | "";
+    next_match_loser: string | null;
+    next_slot_loser: "a" | "b" | "";
+    score_a: number;
+    score_b: number;
+    games: Game[];
+};
+
+/** TournamentDetailSerializer */
+export type EventDetail = EventInfo & {
+    description: string;
+    max_teams: number;
+    completed_at: string | null;
+    stages: Stage[];
+    teams: Entry[];
+};
+
 export class ApiError extends Error {
-    constructor(
-        message: string,
-        readonly status: number
-    ) {
+    status: number;
+
+    constructor(message: string, status: number) {
         super(message);
+        this.status = status;
     }
 }
-export function readable(error: unknown) {
-    return error instanceof ApiError
-        ? error.message
-        : "Cannot reach Django. Check the server and DJANGO_API_URL.";
+
+/** DRF errors arrive as {"field": ["msg"]} — or a list, or nested per-item dicts. */
+function first(value: unknown): string | null {
+    if (typeof value === "string") return value.trim() || null;
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            const found = first(item);
+            if (found) return found;
+        }
+        return null;
+    }
+    if (value && typeof value === "object") {
+        for (const item of Object.values(value)) {
+            const found = first(item);
+            if (found) return found;
+        }
+    }
+    return null;
 }
-async function request<T>(
+
+export function readable(error: unknown): string {
+    if (error instanceof ApiError) return error.message;
+    if (error instanceof Error)
+        return error.message ||
+            "Cannot reach Django. Check the server and DJANGO_API_URL.";
+    return "Cannot reach Django. Check the server and DJANGO_API_URL.";
+}
+
+/** Turn a DRF payload into the value the pages expect (handles optional pagination). */
+function unwrap<T>(payload: unknown): T {
+    if (
+        payload &&
+        typeof payload === "object" &&
+        "results" in payload &&
+        Array.isArray((payload as { results: unknown }).results)
+    )
+        return (payload as { results: T }).results;
+    return payload as T;
+}
+
+async function send(
     path: string,
-    data: object | undefined,
+    body: BodyInit | undefined,
     method: string,
     token?: string
-): Promise<T> {
-    const base = process.env.DJANGO_API_URL || "http://127.0.0.1:8000/api";
-    const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json"
-    };
-    
-    if (token && path !== "auth/login/")
-        headers.Authorization = "Token " + token;
-    
-    const response = await fetch(base.replace(/\/$/, "") + "/" + path, {
-        method,
-        headers,
-        body: JSON.stringify(data),
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(20000)
-    });
-    if (response.status === 204) return undefined as T;
-    const result = await response.json().catch(() => {
+): Promise<Response> {
+    let response: Response;
+    try {
+        response = await fetch(base + "/" + path.replace(/^\/+/, ""), {
+            method,
+            headers: {
+                Accept: "application/json",
+                ...(body ? { "Content-Type": "application/json" } : {}),
+                ...(token ? { Authorization: "Token " + token } : {})
+            },
+            body,
+            // Tournament data changes while a page is open; never serve stale JSON.
+            cache: "no-store"
+        });
+    } catch {
         throw new ApiError(
-            "Unexpected Django response (HTTP " +
-                response.status +
-                "). Check the API URL and Django logs.",
-            response.status
-        );
-    });
-    if (!response.ok) {
-        const message = Object.values(result ?? {})
-            .flat()
-            .find(v => typeof v === "string");
-        throw new ApiError(
-            typeof message === "string"
-                ? message
-                : "Request failed. Check your inputs.",
-            response.status
+            "Cannot reach Django. Check the server and DJANGO_API_URL.",
+            0
         );
     }
-    return result;
+    if (!response.ok) {
+        let detail = response.statusText || "Request failed.";
+        try {
+            detail = first(await response.json()) || detail;
+        } catch {
+            /* Non-JSON body: keep the status text. */
+        }
+        throw new ApiError(detail, response.status);
+    }
+    return response;
 }
 
-export async function api<T>(
+async function read<T>(response: Response): Promise<T> {
+    if (response.status === 204) return undefined as T;
+    return unwrap<T>(await response.json());
+}
+
+/** Authenticated call using the organizer token stored in the session cookie. */
+export async function api<T = void>(
     path: string,
-    data?: object,
-    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = data ? "POST" : "GET"
+    data?: unknown,
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET"
 ): Promise<T> {
-    return request<T>(
+    const token = (await cookies()).get(session)?.value;
+    const response = await send(
         path,
-        data,
+        data === undefined ? undefined : JSON.stringify(data),
         method,
-        (await cookies()).get(session)?.value
+        token
     );
+    return read<T>(response);
 }
 
-// Public reads: no token, so draft events stay hidden and only published fields leak out.
+/** Authenticated multipart call for ImageField uploads (banner, screenshots). */
+export async function upload<T = void>(
+    path: string,
+    form: FormData,
+    method: "POST" | "PATCH" = "POST"
+): Promise<T> {
+    const token = (await cookies()).get(session)?.value;
+    let response: Response;
+    try {
+        response = await fetch(base + "/" + path.replace(/^\/+/, ""), {
+            method,
+            headers: {
+                Accept: "application/json",
+                ...(token ? { Authorization: "Token " + token } : {})
+            },
+            body: form,
+            cache: "no-store"
+        });
+    } catch {
+        throw new ApiError(
+            "Cannot reach Django. Check the server and DJANGO_API_URL.",
+            0
+        );
+    }
+    if (!response.ok) {
+        let detail = response.statusText || "Request failed.";
+        try {
+            detail = first(await response.json()) || detail;
+        } catch {
+            /* keep status text */
+        }
+        throw new ApiError(detail, response.status);
+    }
+    return read<T>(response);
+}
+
+/** Anonymous call for the public pages (no token, no cookies). */
 export async function publicApi<T>(path: string): Promise<T> {
-    return request<T>(path, undefined, "GET");
+    const response = await send(path, undefined, "GET");
+    return read<T>(response);
+}
+
+export async function signedIn(): Promise<boolean> {
+    const token = (await cookies()).get(session)?.value;
+    if (!token) return false;
+    try {
+        await api("organizer/tournaments/");
+        return true;
+    } catch (error) {
+        return !(error instanceof ApiError && error.status === 401);
+    }
 }
