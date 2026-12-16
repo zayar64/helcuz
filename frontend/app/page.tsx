@@ -10,29 +10,74 @@ export const metadata: Metadata = {
 
 const labels: Record<EventInfo["status"], string> = {
     draft: "Draft",
-    groups: "Group stage",
-    review: "Playoffs seeded",
-    live: "Playoffs",
-    complete: "Complete"
+    live: "Live",
+    completed: "Finished",
+    cancelled: "Cancelled"
 };
 
-const clock = (iso: string) =>
-    new Date(iso).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short"
-    });
+const clock = (iso: string | null) =>
+    iso
+        ? new Date(iso).toLocaleString(undefined, {
+              dateStyle: "medium",
+              timeStyle: "short"
+          })
+        : null;
+
+function Card({ event }: { event: EventInfo }) {
+    const start = clock(event.scheduled_start);
+    return (
+        <a
+            href={`/tournaments/${event.slug}`}
+            className="panel relative block overflow-hidden p-5 transition-colors hover:border-lime-300/60"
+        >
+            {event.banner && (
+                <img
+                    src={event.banner}
+                    alt=""
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+                />
+            )}
+            <div className="relative">
+                <p className="kicker">
+                    {labels[event.status] ?? event.status} · {event.team_count}{" "}
+                    {event.team_count === 1 ? "team" : "teams"}
+                </p>
+                <h2 className="display my-3 [overflow-wrap:anywhere] text-2xl sm:text-3xl">
+                    {event.name}
+                </h2>
+                <p className="text-sm text-slate-300">
+                    {start
+                        ? (event.status === "live" ? "Started " : "Starts ") +
+                          start
+                        : "Schedule to be announced"}
+                </p>
+                <p className="mt-4 text-sm font-semibold text-lime-300">
+                    View bracket →
+                </p>
+            </div>
+        </a>
+    );
+}
 
 export default async function Page() {
     // Public reads only: no organizer session, so drafts never reach this page.
     let events: EventInfo[] = [];
     let error: unknown = null;
     try {
-        events = await publicApi<EventInfo[]>("tournaments/");
+        events = await publicApi<EventInfo[]>("public/tournaments/");
     } catch (e) {
         error = e;
     }
-    // Active events only; finished ones stay on their own /tournaments/{id} page.
-    const active = events.filter(event => event.status !== "complete");
+    const live = events.filter(event => event.status === "live");
+    const done = events
+        .filter(event => event.status === "completed")
+        .sort((a, b) =>
+            String(b.started_at ?? "").localeCompare(
+                String(a.started_at ?? "")
+            )
+        )
+        .slice(0, 6);
 
     return (
         <>
@@ -53,58 +98,38 @@ export default async function Page() {
                     <p role="alert" className="error my-6">
                         {readable(error)}
                     </p>
-                ) : active.length === 0 ? (
+                ) : live.length === 0 && done.length === 0 ? (
                     <p className="panel muted my-6 p-8 text-center">
                         No active tournaments right now. Check back soon.
                     </p>
                 ) : (
-                    <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                        {active.map(event => (
-                            <a
-                                key={event.id}
-                                href={`/tournaments/${event.id}`}
-                                className="panel relative block overflow-hidden p-5 transition-colors hover:border-lime-300/60"
-                            >
-                                {event.banner_url && (
-                                    <img
-                                        src={event.banner_url}
-                                        alt=""
-                                        aria-hidden
-                                        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
-                                    />
-                                )}
-                                <div className="relative">
-                                    <p className="kicker">
-                                        {labels[event.status] ?? event.status} ·
-                                        BO{event.best_of} / Final BO
-                                        {event.final_best_of}
-                                    </p>
-                                    <h2 className="display my-3 break-words text-2xl sm:text-3xl">
-                                        {event.name}
-                                    </h2>
-                                    <p className="text-sm text-slate-300">
-                                        {event.group_count}{" "}
-                                        {event.group_count === 1
-                                            ? "group"
-                                            : "groups"}
-                                        {event.starts_at
-                                            ? " · Starts " +
-                                              clock(event.starts_at)
-                                            : ""}
-                                    </p>
-                                    <span className="mt-4 inline-block text-sm font-bold text-lime-300">
-                                        Standings & bracket ↗
-                                    </span>
+                    <>
+                        {live.length > 0 ? (
+                            <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                                {live.map(event => (
+                                    <Card key={event.id} event={event} />
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="panel muted my-6 p-8 text-center">
+                                Nothing is running right now. The next event
+                                shows up here when it goes live.
+                            </p>
+                        )}
+                        {done.length > 0 && (
+                            <>
+                                <h2 className="display mt-10 text-2xl sm:text-3xl">
+                                    finished
+                                </h2>
+                                <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                                    {done.map(event => (
+                                        <Card key={event.id} event={event} />
+                                    ))}
                                 </div>
-                            </a>
-                        ))}
-                    </div>
+                            </>
+                        )}
+                    </>
                 )}
-
-                <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 pb-6 text-xs text-slate-400">
-                    <span>Powered by ZYTECH</span>
-                    <span>Updates automatically every minute.</span>
-                </footer>
             </main>
         </>
     );
