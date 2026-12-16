@@ -60,7 +60,7 @@ function Pending({ label }: { label: string }) {
     );
 }
 
-function Fields({ event }: { event?: OrganizerTournament }) {
+export function Fields({ event }: { event?: OrganizerTournament }) {
     return (
         <>
             {event && <input type="hidden" name="event" value={event.slug} />}
