@@ -1,0 +1,325 @@
+@import "tailwindcss";
+
+/*
+ * Global colour tokens.
+ *
+ * Declared inside Tailwind's `@theme`, so each token is available both as a
+ * CSS variable (`var(--color-primary)`) and as a Tailwind utility
+ * (`bg-primary`, `text-success`, `border-error`, `bg-error/15`, …).
+ * Change a hex value here and the whole app follows.
+ */
+@theme {
+    /* Brand */
+    --color-primary: #adff57;
+    --color-primary-hover: #cbff93;
+    --color-primary-ink: #101b0c;
+    --color-secondary: #2a5fbc;
+
+    /* State */
+    --color-success: #3be0a6;
+    --color-info: #7dd3fc;
+    --color-warning: #fde68a;
+    --color-error: #fda4af;
+
+    /* Surfaces and text */
+    --color-base: #090d18;
+    --color-surface: #111729;
+    --color-raised: #1c253e;
+    --color-hover: #253152;
+    --color-line: #ffffff16;
+    --color-ink: #f4f6ff;
+    --color-muted: #abb6d0;
+}
+
+:root {
+    color-scheme: dark;
+}
+body {
+    min-height: 100dvh;
+    background:
+        radial-gradient(ellipse at 70% 0%, #171d38, transparent 58%),
+        var(--color-base);
+    color: var(--color-ink);
+    font-family: Arial, Helvetica, sans-serif;
+}
+.wrap {
+    width: min(1190px, 94%);
+    margin: auto;
+}
+.panel {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 18px;
+}
+
+.badge {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(
+        115deg,
+        var(--color-raised) 10%,
+        var(--color-secondary) 67%,
+        var(--color-line)
+    );
+    color: var(--color-ink);
+}
+
+.player-card {
+    overflow: hidden;
+    background: linear-gradient(
+        115deg,
+        var(--color-raised) 10%,
+        var(--color-secondary) 67%,
+        var(--color-line)
+    );
+    color: var(--color-ink);
+    border-radius: 8px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+.hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(115deg, #192542 10%, #213873 67%, #7155f7);
+}
+.hero::before,
+.hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+.hero::before {
+    background: repeating-linear-gradient(
+        118deg,
+        transparent 0 14px,
+        #bbdaff12 14px 15px
+    );
+    mask-image: linear-gradient(to right, transparent, black);
+}
+.hero::after {
+    inset: -5% -4% -12% auto;
+    width: 43%;
+    background: linear-gradient(140deg, #e5ffad, var(--color-primary) 55%, var(--color-success));
+    clip-path: polygon(
+        0 86%,
+        28% 8%,
+        46% 8%,
+        59% 51%,
+        76% 8%,
+        94% 8%,
+        66% 86%,
+        48% 86%,
+        35% 45%,
+        18% 86%
+    );
+    opacity: 0.52;
+    transform: skew(-6deg);
+}
+.display {
+    font-weight: 950;
+    letter-spacing: -0.05em;
+    font-style: italic;
+    text-transform: uppercase;
+    line-height: 1.04;
+}
+.kicker {
+    color: var(--color-muted);
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
+}
+.hero .kicker {
+    color: var(--color-primary);
+}
+.muted {
+    color: var(--color-muted);
+    font-size: 14px;
+}
+.error {
+    color: var(--color-error);
+    background: #471e34;
+    border-radius: 10px;
+    padding: 12px;
+}
+button,
+summary,
+select {
+    cursor: pointer;
+}
+button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+button,
+a {
+    transition:
+        background-color 0.18s,
+        color 0.18s;
+}
+.primary,
+.secondary {
+    padding: 11px 16px;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.primary {
+    background: var(--color-primary);
+    color: var(--color-primary-ink);
+}
+.primary:hover {
+    background: var(--color-primary-hover);
+}
+.secondary {
+    background: var(--color-raised);
+    border: 1px solid var(--color-line);
+}
+.secondary:hover,
+.event:hover {
+    background: var(--color-hover);
+}
+.event {
+    background: #131a2c;
+    border: 1px solid transparent;
+    color: #bdc9e0;
+}
+.event[aria-current] {
+    background: #202f39;
+    border-color: #adff5760;
+    color: #fff;
+}
+.dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #8794b0;
+    margin-right: 7px;
+}
+.event[aria-current] .dot {
+    background: var(--color-primary);
+}
+.tab {
+    padding: 18px 0;
+    border-bottom: 2px solid transparent;
+    text-transform: capitalize;
+    font-size: 14px;
+    font-weight: bold;
+    color: #99a7c2;
+}
+.tab[aria-pressed="true"] {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+.crest img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.avatar {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--color-raised);
+    object-fit: cover;
+}
+.danger {
+    background: #3a1420;
+    border: 1px solid #ff8a9a55;
+    color: var(--color-error);
+    padding: 11px 16px;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 700;
+}
+.danger:hover {
+    background: #4d1a2b;
+}
+.crest {
+    display: inline-grid;
+    place-items: center;
+    vertical-align: middle;
+    clip-path: polygon(50% 0, 100% 15%, 90% 78%, 50% 100%, 10% 78%, 0 15%);
+    width: 30px;
+    height: 32px;
+    font-size: 11px;
+    font-weight: 900;
+    font-style: italic;
+    margin-right: 6px;
+    text-transform: uppercase;
+}
+label {
+    font-size: 14px;
+    color: #c6d0e7;
+}
+input,
+select,
+textarea {
+    border: 1px solid #34425f;
+    border-radius: 8px;
+    padding: 10px;
+    background: #0b1120;
+    color: white;
+    font-size: 14px;
+    font-family: inherit;
+}
+label input,
+label select,
+label textarea {
+    display: block;
+    width: 100%;
+    margin-top: 7px;
+}
+textarea {
+    resize: vertical;
+}
+select {
+    text-transform: capitalize;
+}
+:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+th,
+td {
+    padding: 12px;
+    border-bottom: 1px solid var(--color-line);
+}
+th {
+    background: #1b2540;
+    color: #c7d4ed;
+}
+dialog {
+    color: inherit;
+}
+dialog::backdrop {
+    background: #050910cc;
+    backdrop-filter: blur(5px);
+}
+@media (max-width: 640px) {
+    .hero::after {
+        opacity: 0.21;
+    }
+    .wrap {
+        width: 92%;
+    }
+    .tab {
+        font-size: 13px;
+    }
+    .primary,
+    .secondary {
+        padding: 10px 12px;
+    }
+}
